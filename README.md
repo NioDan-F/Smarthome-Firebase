@@ -20,13 +20,27 @@ A complete demo of a smart home system using **STM32 (Blue Pill)** and **ESP32**
 
 ---
 
+## 🔌 Hardware Design
+
+### 📷 PCB Design  
+<p align="center">
+  <img src="https://i.postimg.cc/x1PRCFL1/image.png" alt="PCB Design" width="500"/>
+</p>
+
+### 🏗️ Smart Home Model  
+<p align="center">
+  <img src="https://i.postimg.cc/3RzWYYR0/image.png" alt="Smart Home Model" width="500"/>
+</p>
+
+---
+
 ## 🧰 Hardware Used
 
 - STM32F103C8T6 (Blue Pill)  
 - ESP32 DevKit V1  
 - TJC4832K035_011RN – 3.5″ HMI touchscreen  
-- MQ‑2 gas sensor, DHT11 (temp/humidity sensor), soil moisture sensor  
-- SG90 servo, 12 V DC fan  
+- MQ-2 gas sensor, DHT11 (temp/humidity sensor), soil moisture sensor  
+- SG90 servo, 12 V DC fan  
 - AS608 fingerprint sensor  
 - LM2596 buck converter, PC817 optocoupler  
 - MOSFETs, transistors, diodes, resistors, capacitors  
@@ -69,18 +83,24 @@ A complete demo of a smart home system using **STM32 (Blue Pill)** and **ESP32**
 ---
 
 ## 📹 Demo Video
-[![Watch the demo](https://img.youtube.com/vi/G2j17-QzUfQ/hqdefault.jpg)](https://youtu.be/G2j17-QzUfQ)
+<p align="center">
+  <a href="https://youtu.be/G2j17-QzUfQ">
+    <img src="https://img.youtube.com/vi/G2j17-QzUfQ/hqdefault.jpg" alt="Watch the demo"/>
+  </a>
+</p>
+
+<p align="center">
+  Preview 👉 <a href="https://github.com/NioDan-F/Smarthome-Firebase/issues/1#issue-3193214861">Move Your Mouse HERE!</a>
+</p>
 
 ---
-Preview -> [Move Your Mouse HERE!](https://github.com/NioDan-F/Smarthome-Firebase/issues/1#issue-3193214861)
-
 
 ## 📁 Project Structure
 
 - [`[ino]-esp32_main.ino`]([ino]-esp32_main.ino) – ESP32 code for Firebase integration  
 - [`[c]-Stm32_main.c`]([c]-Stm32_main.c) – Main STM32 firmware handling sensors and devices  
 - [`[ino]-Collect_ID.ino`]([ino]-Collect_ID.ino) – ESP32 code for collect ID fingerprint files  
-- [`[PrjPcb]-PCB_Project_Altium.PrjPcb`]([PrjPcb]-PCB_Project_Altium.PrjPcb)PCB design , report, and demo files included  
+- [`[PrjPcb]-PCB_Project_Altium.PrjPcb`]([PrjPcb]-PCB_Project_Altium.PrjPcb) – PCB design, report, and demo files included  
 
 ---
 
@@ -90,4 +110,3 @@ Preview -> [Move Your Mouse HERE!](https://github.com/NioDan-F/Smarthome-Firebas
 📧 [quyet1hai@gmail.com](mailto:quyet1hai@gmail.com)
 
 ---
-
