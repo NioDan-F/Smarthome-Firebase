@@ -12,7 +12,7 @@ char pass[] = "";
 #include <Arduino.h>
 #include <Ticker.h>
 Ticker ticker;
-Ticker ckFinger;
+bool fingerReady = false;
 #define BUZZ 5
 
 #include <SoftwareSerial.h>
@@ -48,7 +48,6 @@ void tick(int x=1, int y=90)
 }
 void getIDfinger()
 {
-  ckFinger.detach();
   if (ckID <= 0)
   {
     uint8_t p = finger.getImage();
@@ -64,37 +63,25 @@ void getIDfinger()
         else ckID = finger.fingerID; 
       }
     }
-    ckFinger.attach(0.2, getIDfinger);
   }
 }
 void setup() {
   Serial.begin(9600);
+  lcd.begin(9600);
   pinMode(BUZZ,OUTPUT); tick();
 
   finger.begin(57600); 
-  if (!finger.verifyPassword())
-  {
+  fingerReady = finger.verifyPassword();
+  if (!fingerReady) {
     lcd_print("t0.txt=\"# Finger Not Found #\"");
+    Serial.println("Fingerprint reader unavailable");
     tick(1,1000);
-    while(1)
-    {
-      delay(10000);
-    }
   }
-  tick();
   ///////////////////////////////////////////////////////////////////
     WiFi.begin(ssid, pass);
     Serial.print("Connecting to Wi-Fi");
-    while (WiFi.status() != WL_CONNECTED)
-    {
-      Serial.print(".");
-      delay(300);
-    }
-    Serial.println();
-    Serial.print("Connected with IP: ");
-    Serial.println(WiFi.localIP());
-    Serial.println();
-  ///////////////////////////////////////////////////////////////////
+    WiFi.setAutoReconnect(true);
+    // Continue local sensing while the station connects.
     Serial.printf("Firebase Client v%s\n\n", FIREBASE_CLIENT_VERSION);
     configF.database_url = DATABASE_URL;
     configF.signer.test_mode = true;
@@ -105,13 +92,32 @@ void setup() {
   dht1.begin();
   dht2.begin();
   dht3.begin();
-  lcd.begin(9600);
   STM.begin(9600);
    
   tick(3,80);
   ticker.detach();
 
-  ckFinger.attach(0.2, getIDfinger);
+}
+
+static bool validControl(const char *data, size_t len) {
+  if (len != 11) return false;
+  for (size_t i = 0; i < len; ++i) {
+    if (i % 2 ? data[i] != '-' : (data[i] != '0' && data[i] != '1')) return false;
+  }
+  return true;
+}
+
+static bool parseGas(const char *data, size_t len, int *out) {
+  if (len != 8 || data[2] != ',' || data[5] != ',') return false;
+  int values[3];
+  for (int i = 0; i < 3; ++i) {
+    char a = data[i*3], b = data[i*3+1];
+    if (a == ' ') a = '0'; // Legacy STM32 uses %2d.
+    if (a < '0' || a > '9' || b < '0' || b > '9') return false;
+    values[i] = (a-'0')*10 + b-'0';
+  }
+  for (int i = 0; i < 3; ++i) out[i] = values[i];
+  return true;
 }
 
 void loop() {
@@ -121,23 +127,14 @@ void loop() {
   {
     Serial.println("-------------------------");
     String rev = STM.readStringUntil('\n');
-    removeNullChars(rev);
-    Serial.println(rev);
-    if (rev.length()>=7)
-    {
-
-      String ss1 = rev.substring(0,2);
-      String ss2 = rev.substring(3,5);
-      String ss3 = rev.substring(6);
-      gas1 = ss1.toInt();
-      gas2 = ss2.toInt();
-      gas3 = ss3.toInt();
-      if (gas1<0) gas1=0;
-      if (gas2<0) gas2=0;
-      if (gas3<0) gas3=0;
+    int gas[3];
+    if (parseGas(rev.c_str(), rev.length(), gas)) {
+      gas1 = gas[0];
+      gas2 = gas[1];
+      gas3 = gas[2];
     }
   }
-  
+
   h1 = dht1.readHumidity(); 
   t1 = dht1.readTemperature();
   h2 = dht2.readHumidity();
@@ -145,52 +142,55 @@ void loop() {
   h3 = dht3.readHumidity();
   t3 = dht3.readTemperature();
 
-  char str[50];
-  sprintf(str,"%4.1f*C %4.1f%% %2d%%",t1,h1,gas1);
+  char str[80];
+  snprintf(str, sizeof str, "%4.1f*C %4.1f%% %2d%%",t1,h1,gas1);
   lcd_print("t0.txt=\"" + String(str) + "\"");
-  sprintf(str,"%4.1f*C %4.1f%% %2d%%",t2,h2,gas2);
+  snprintf(str, sizeof str, "%4.1f*C %4.1f%% %2d%%",t2,h2,gas2);
   lcd_print("t1.txt=\"" + String(str) + "\"");
-  sprintf(str,"%4.1f*C %4.1f%% %2d%%",t3,h3,gas3);
+  snprintf(str, sizeof str, "%4.1f*C %4.1f%% %2d%%",t3,h3,gas3);
   lcd_print("t2.txt=\"" + String(str) + "\"");
 
-  if (Firebase.ready()) 
+  const bool online = WiFi.status() == WL_CONNECTED && Firebase.ready();
+  if (online)
   {
-    sprintf(str,"%4.1f-%4.1f-%02d-%4.1f-%4.1f-%02d-%4.1f-%4.1f-%02d",t1,h1,gas1,t2,h2,gas2,t3,h3,gas3);
+    snprintf(str, sizeof str, "%4.1f-%4.1f-%02d-%4.1f-%4.1f-%02d-%4.1f-%4.1f-%02d",t1,h1,gas1,t2,h2,gas2,t3,h3,gas3);
     Firebase.RTDB.setString(&fbdo, F("/Sensor"), String(str));
-    Firebase.RTDB.getString(&fbdo, "/Control");
-    String revs = fbdo.to<String>();
-    Serial.println("------------------------------");
-    Serial.println(revs);
-    Serial.println("------------------------------");
-    revs.replace("\\\"","");
-//    Serial.println(rev);
-    st1 = revs[0]-48;
-    st2 = revs[2]-48;
-    st3 = revs[4]-48;
-    st4 = revs[6]-48;
-    st5 = revs[8]-48;
-    st6 = revs[10]-48;
+    if (Firebase.RTDB.getString(&fbdo, "/Control")) {
+      String data = fbdo.to<String>();
+      if (validControl(data.c_str(), data.length())) {
+        st1 = data[0]-'0';
+        st2 = data[2]-'0';
+        st3 = data[4]-'0';
+        st4 = data[6]-'0';
+        st5 = data[8]-'0';
+        st6 = data[10]-'0';
+      }
+    }
   }
 
+  static bool buzzing = false;
   if (gas1>20 || gas2>20 || gas3>20 || t1>36 || t2>36 || t3>36)
   {
-    ticker.attach(0.1, blink);
+    if (!buzzing) ticker.attach(0.1, blink);
+    buzzing = true;
     checkWarn = 1;
-    if (gas1>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Khách!");
-    else if (gas2>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Ngủ!");
-    else if (gas3>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Bếp!");
-    else if (t1>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Khách!");
-    else if (t2>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Ngủ!");
-    else if (t3>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Bếp!");
+    if (online) {
+      if (gas1>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Khách!");
+      else if (gas2>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Ngủ!");
+      else if (gas3>20) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_khí_gas_Phòng_Bếp!");
+      else if (t1>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Khách!");
+      else if (t2>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Ngủ!");
+      else if (t3>36) Firebase.RTDB.setString(&fbdo, F("/Warning"), "Cảnh_báo_nhiệt_độ_cao_Phòng_Bếp!");
+    }
   }
   else
   {
     ticker.detach();
+    buzzing = false;
     digitalWrite(BUZZ,0);
-    if (checkWarn==1)
+    if (checkWarn && online)
     {
-      Firebase.RTDB.setString(&fbdo, F("/Warning"), F("_"));
-      checkWarn = 0;
+      if (Firebase.RTDB.setString(&fbdo, F("/Warning"), F("_"))) checkWarn = 0;
     }
   }
   
@@ -199,6 +199,7 @@ void loop() {
   {
     String rev = lcd.readStringUntil('\n');
     Serial.println(rev);
+    bool recognized = true;
     if (rev.indexOf("Led1ON")!=-1)  st1=1;
     else if (rev.indexOf("Led1OFF")!=-1) st1=0;
     else if (rev.indexOf("Led2ON")!=-1)  st2=1;
@@ -211,20 +212,26 @@ void loop() {
     else if (rev.indexOf("CloseGATE")!=-1) st5=0;
     else if (rev.indexOf("OpenDOOR")!=-1)  st6=1;
     else if (rev.indexOf("CloseDOOR")!=-1) st6=0;
+    else recognized = false;
 
     String da = String(st1)+"-"+String(st2)+"-"+String(st3)+"-"+String(st4)+"-"+String(st5)+"-"+String(st6);
-    Firebase.RTDB.setString(&fbdo, F("/Control"), da);
+    if (recognized && online) Firebase.RTDB.setString(&fbdo, F("/Control"), da);
   }
 
+  // Keep blocking fingerprint UART calls out of the timer task.
+  static unsigned long lastScan = 0;
+  if (fingerReady && millis() - lastScan >= 200) {
+    lastScan = millis();
+    getIDfinger();
+  }
   if (ckID > 0) // đúng vân tay theo ID
   {
     Serial.println("Finger ID: "+String(ckID));
     st6 = 1; // mở cửa
     tick(2,80);
     String da = String(st1)+"-"+String(st2)+"-"+String(st3)+"-"+String(st4)+"-"+String(st5)+"-"+String(st6);
-    Firebase.RTDB.setString(&fbdo, F("/Control"), da);
+    if (online) Firebase.RTDB.setString(&fbdo, F("/Control"), da);
     ckID = -2;
-    ckFinger.attach(0.2, getIDfinger);
   }
 
 ///////////////////////////////////////////////////////////////////
@@ -277,12 +284,4 @@ void lcd_print(String ss)
 {
   lcd.print(ss);
   lcd.write(0xFF); lcd.write(0xFF); lcd.write(0xFF);
-}
-void removeNullChars(String &str) {
-  while (str.length() > 0 && str[0] == '\0') {
-    str.remove(0, 1);
-  }
-  while (str.length() > 0 && str[str.length() - 1] == '\0') {
-    str.remove(str.length() - 1, 1);
-  }
 }

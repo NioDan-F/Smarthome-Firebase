@@ -68,9 +68,47 @@ int gas1=0, gas2=0, gas3=0;
 int dad=0;
 uint16_t adcVal=0;
 char str[30];
-uint8_t rx_buff[30];
-uint8_t rev, i=0;
-int ck=0;
+uint8_t rev;
+
+// USART1 produces complete lines. Only the main loop drives actuators.
+#define QUEUE_SIZE 16
+static char commands[QUEUE_SIZE][16];
+static volatile uint8_t head, tail;
+static volatile uint32_t droppedCommands;
+
+static void receiveByte(uint8_t byte)
+{
+    static unsigned used;
+    static int discard;
+    char *line = commands[head];
+    if (byte != '\n') {
+        if (!byte || used >= sizeof(commands[0]) - 1) discard = 1;
+        if (!discard) line[used++] = (char)byte;
+        return;
+    }
+    if (used && line[used - 1] == '\r') --used;
+    if (!discard && used) {
+        uint8_t next = (head + 1) % QUEUE_SIZE;
+        if (next != tail) {
+            line[used] = 0;
+            __DMB();
+            head = next;
+        } else {
+            ++droppedCommands;
+        }
+    }
+    used = discard = 0;
+}
+
+static int takeCommand(char *out)
+{
+    if (tail == head) return 0;
+    __DMB();
+    strcpy(out, commands[tail]);
+    __DMB();
+    tail = (tail + 1) % QUEUE_SIZE;
+    return 1;
+}
 
 void delay_1us() { // 4.5us
 	__HAL_TIM_SetCounter(&htim2, 0);
@@ -199,53 +237,33 @@ void OpenGATE()
 }
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-	if(huart->Instance == USART1){
-		HAL_UART_Receive_IT(&huart1, &rev, 1);
-		if (rev != '\n' && i<20)
-		{
-			rx_buff[i] = rev;
-			i++;
-		}
-		else
-		{
-			if (strstr((char*)rx_buff, "CHECK") != NULL)
-				ck=1;
-			if (strstr((char*)rx_buff, "FanON") != NULL)
-				HAL_GPIO_WritePin(Fan_GPIO_Port, Fan_Pin, 1);
-			if (strstr((char*)rx_buff, "FanOFF") != NULL)
-				HAL_GPIO_WritePin(Fan_GPIO_Port, Fan_Pin, 0);
-			if (strstr((char*)rx_buff, "OpenDOOR") != NULL)
-				OpenDOOR();
-			if (strstr((char*)rx_buff, "CloseDOOR") != NULL)
-				CloseDOOR();
-			if (strstr((char*)rx_buff, "OpenGATE") != NULL)
-				OpenGATE();
-			if (strstr((char*)rx_buff, "CloseGATE") != NULL)
-				CloseGATE();
-			if (strstr((char*)rx_buff, "Led1ON") != NULL)
-				HAL_GPIO_WritePin(Led1_GPIO_Port, Led1_Pin, 0);
-			if (strstr((char*)rx_buff, "Led1OFF") != NULL)
-				HAL_GPIO_WritePin(Led1_GPIO_Port, Led1_Pin, 1);
-			if (strstr((char*)rx_buff, "Led2ON") != NULL)
-				HAL_GPIO_WritePin(Led2_GPIO_Port, Led2_Pin, 0);
-			if (strstr((char*)rx_buff, "Led2OFF") != NULL)
-				HAL_GPIO_WritePin(Led2_GPIO_Port, Led2_Pin, 1);
-			if (strstr((char*)rx_buff, "Led3ON") != NULL)
-				HAL_GPIO_WritePin(Led3_GPIO_Port, Led3_Pin, 0);
-			if (strstr((char*)rx_buff, "Led3OFF") != NULL)
-				HAL_GPIO_WritePin(Led3_GPIO_Port, Led3_Pin, 1);
-			i=0;
-			memset(rx_buff,0,sizeof(rx_buff));
-		}
-	}
+    if (huart->Instance == USART1) {
+        uint8_t byte = rev;
+        HAL_UART_Receive_IT(&huart1, &rev, 1);
+        receiveByte(byte);
+    }
 }
 
-/* USER CODE END 0 */
+static void handleCommand(const char *cmd)
+{
+    if (strcmp(cmd, "CHECK") == 0) {
+        int n = snprintf(str, sizeof str, "%02d,%02d,%02d\n", gas1, gas2, gas3);
+        if (n == 9) HAL_UART_Transmit(&huart1, (uint8_t*)str, (uint16_t)n, 100);
+    }
+    else if (strcmp(cmd, "FanON") == 0) HAL_GPIO_WritePin(Fan_GPIO_Port, Fan_Pin, 1);
+    else if (strcmp(cmd, "FanOFF") == 0) HAL_GPIO_WritePin(Fan_GPIO_Port, Fan_Pin, 0);
+    else if (strcmp(cmd, "OpenDOOR") == 0) OpenDOOR();
+    else if (strcmp(cmd, "CloseDOOR") == 0) CloseDOOR();
+    else if (strcmp(cmd, "OpenGATE") == 0) OpenGATE();
+    else if (strcmp(cmd, "CloseGATE") == 0) CloseGATE();
+    else if (strcmp(cmd, "Led1ON") == 0) HAL_GPIO_WritePin(Led1_GPIO_Port, Led1_Pin, 0);
+    else if (strcmp(cmd, "Led1OFF") == 0) HAL_GPIO_WritePin(Led1_GPIO_Port, Led1_Pin, 1);
+    else if (strcmp(cmd, "Led2ON") == 0) HAL_GPIO_WritePin(Led2_GPIO_Port, Led2_Pin, 0);
+    else if (strcmp(cmd, "Led2OFF") == 0) HAL_GPIO_WritePin(Led2_GPIO_Port, Led2_Pin, 1);
+    else if (strcmp(cmd, "Led3ON") == 0) HAL_GPIO_WritePin(Led3_GPIO_Port, Led3_Pin, 0);
+    else if (strcmp(cmd, "Led3OFF") == 0) HAL_GPIO_WritePin(Led3_GPIO_Port, Led3_Pin, 1);
+}
 
-/**
-  * @brief  The application entry point.
-  * @retval int
-  */
 int main(void)
 {
   /* USER CODE BEGIN 1 */
@@ -276,28 +294,11 @@ int main(void)
   /* USER CODE BEGIN 2 */
 //  HAL_TIM_Base_Start(&htim2);
   HAL_TIM_Base_Init(&htim2);
-	memset(rx_buff,0,sizeof(rx_buff));
 	HAL_UART_Receive_IT(&huart1, &rev, 1);
 
 	CloseDOOR();
 	CloseGATE();
-	while (1)
-	{
-		adcVal = readADC(2);
-		gas1 = (int) map(adcVal,700,3000,0,99);
-		if (gas1<0) gas1=0;
-		if (gas1>99) gas1=99;
-		adcVal = readADC(3);
-		gas2 = (int) map(adcVal,700,3000,0,99);
-		if (gas2<0) gas2=0;
-		if (gas2>99) gas2=99;
-		adcVal = readADC(4);
-		gas3 = (int) map(adcVal,700,3000,0,99);
-		if (gas3<0) gas3=0;
-		if (gas3>99) gas3=99;
-
-		if (gas1<10 && gas2<10 && gas3<10) break;
-	}
+    // Report warm-up readings too. Elevated gas must not block CHECK.
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -325,13 +326,8 @@ int main(void)
 	  if (gas3<0) gas3=0;
 	  if (gas3>99) gas3=99;
 
-	  if (ck==1)
-	  {
-		  sprintf(str,"%2d,%2d,%2d\n",gas1,gas2,gas3);
-		  HAL_UART_Transmit(&huart1, (uint8_t*)str, sizeof(str), 100);
-		  HAL_Delay(50);
-		  ck=0;
-	  }
+      char cmd[sizeof commands[0]];
+      if (takeCommand(cmd)) handleCommand(cmd);
 
     /* USER CODE END WHILE */
 
