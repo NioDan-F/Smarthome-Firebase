@@ -33,13 +33,13 @@ void setup()
 }
 
 uint8_t readnumber(void) {
-  uint8_t num = 0;
+  long num = 0;
 
-  while (num == 0) {
+  while (num < 1 || num > 127) {
     while (! Serial.available());
     num = Serial.parseInt();
   }
-  return num;
+  return (uint8_t)num;
 }
 
 void loop()                     // run over and over again
