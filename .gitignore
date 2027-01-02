@@ -1,0 +1,47 @@
+# Secrets / local configuration
+.env
+*.env
+secrets.h
+config_local.h
+
+# Arduino / PlatformIO
+build/
+.pio/
+*.bin
+*.elf
+*.hex
+
+# STM32CubeIDE / Keil / Eclipse
+Debug/
+Release/
+.metadata/
+*.o
+*.d
+*.map
+*.lst
+*.launch
+
+# Altium Designer temporary & generated files
+History/
+__Previews/
+Project Logs for */
+Project Outputs for */
+*.PrjPcbStructure
+*.SchDocPreview
+*.PcbDocPreview
+*.ldb
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
